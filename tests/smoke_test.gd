@@ -84,7 +84,51 @@ func _run() -> void:
 	check(player.collision_shape != null, "player collision capsule")
 	check(player.is_on_floor(), "player stands on generated floor")
 	check(player.voice != null, "voice chat attached")
+	check(player.flashlight != null and player.flashlight_on, "flashlight starts enabled")
+	player._set_flashlight(false)
+	check(not player.flashlight.visible and not player.flashlight_on, "flashlight toggles off")
+	player._set_flashlight(true)
+	check(player.flashlight.visible, "flashlight toggles on")
+	check(player.MAX_RUN <= 8.0, "run speed is tuned for cautious exploration")
+
+	# Held-Space wall bounce: a surface directly ahead must be detected and
+	# produce an upward impulse.
+	var wall := StaticBody3D.new()
+	wall.collision_layer = 1
+	wall.collision_mask = 0
+	var wall_shape := CollisionShape3D.new()
+	var wall_box := BoxShape3D.new()
+	wall_box.size = Vector3(4.0, 3.0, 0.3)
+	wall_shape.shape = wall_box
+	wall.add_child(wall_shape)
+	players.add_child(wall)
+	wall.global_position = Vector3(0, 1.5, 5.9)
+	await get_tree().physics_frame
+	player.global_position = Vector3(0, 0.05, 7.0)
+	player.view_yaw = 0.0
+	player.rotation.y = 0.0
+	player.velocity = Vector3.ZERO
+	await get_tree().physics_frame
+	var wall_hit := player._wall_ahead()
+	check(not wall_hit.is_empty(), "held-space surface check finds wall")
 	player.set_physics_process(false)
+	player.grounded = false
+	player.air_time = 0.2
+	player.wallrun = 0
+	player.wall_cooldown = 0.0
+	player.wall_bounce_cooldown = 0.0
+	player.velocity = Vector3.ZERO
+	Input.action_press("jump")
+	player._check_held_jump_surface(Vector3.ZERO)
+	check(player.velocity.y >= 7.0, "held jump detects wall and launches upward")
+	check(player.wall_bounce_cooldown > 0.0, "wall bounce has a repeat cooldown")
+	Input.action_release("jump")
+	player.velocity = Vector3.ZERO
+	player.wall_bounce_cooldown = 0.0
+	player.wall_cooldown = 0.0
+	player._check_held_jump_surface(Vector3.ZERO)
+	check(player.velocity.y == 0.0, "wall bounce requires held jump")
+	wall.queue_free()
 
 	# Voice codec round-trip.
 	var vc := VoiceChat.new()

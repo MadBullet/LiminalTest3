@@ -18,6 +18,8 @@ var camera_rig: Node3D
 var body_visual: Node3D
 var collision_shape: CollisionShape3D
 var voice: VoiceChat
+var flashlight: SpotLight3D
+var flashlight_on := true
 
 var view_yaw := 0.0
 var pitch := 0.0
@@ -30,6 +32,7 @@ var coyote := 0.0
 var vault_cooldown := 0.0
 var push_cooldown := 0.0
 var wall_cooldown := 0.0
+var wall_bounce_cooldown := 0.0
 var vault_pending := 0.0
 var push_pending := 0.0
 var pending_normal := Vector3.ZERO
@@ -65,7 +68,7 @@ var _dead := false
 const EYE_HEIGHT := 1.62
 const CROUCH_HEIGHT := 0.92
 const RADIUS := 0.34
-const MAX_RUN := 10.2
+const MAX_RUN := 7.4
 const JUMP_VELOCITY := 6.9
 
 
@@ -81,6 +84,7 @@ func _ready() -> void:
 	_build_camera()
 	if is_local:
 		add_to_group("local_player")
+		Game.quality_changed.connect(_on_quality_changed)
 		camera.current = true
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		voice = VoiceChat.new()
@@ -160,6 +164,20 @@ func _build_camera() -> void:
 	camera.far = 240.0
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera_rig.add_child(camera)
+	flashlight = SpotLight3D.new()
+	flashlight.name = "Flashlight"
+	flashlight.light_color = Color(1.0, 0.94, 0.84)
+	flashlight.light_energy = 3.1
+	flashlight.spot_range = 38.0
+	flashlight.spot_angle = 42.0
+	flashlight.spot_attenuation = 1.1
+	flashlight.light_specular = 0.55
+	flashlight.light_volumetric_fog_energy = 0.45
+	flashlight.shadow_enabled = Game.quality >= Game.Quality.MEDIUM
+	flashlight.shadow_bias = 0.025
+	flashlight.position = Vector3(0.09, -0.09, -0.03)
+	camera.add_child(flashlight)
+	_set_flashlight(true)
 	var attributes := CameraAttributesPractical.new()
 	attributes.dof_blur_far_enabled = false
 	attributes.auto_exposure_enabled = false
@@ -177,6 +195,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		turn_requested = true
 	elif event.is_action_pressed("push_off"):
 		push_requested = true
+	elif event.is_action_pressed("flashlight"):
+		_set_flashlight(not flashlight_on)
 	elif event.is_action_pressed("voice_ptt"):
 		if voice:
 			voice.set_ptt(true)
@@ -215,9 +235,9 @@ func _physics_process(delta: float) -> void:
 	# Smooth, automatic acceleration. Letting go of input is the only brake.
 	if grounded and wallrun == 0:
 		if wish.length_squared() > 0.01:
-			speed_build = minf(1.0, speed_build + delta * 0.30)
+			speed_build = minf(1.0, speed_build + delta * 0.85)
 		else:
-			speed_build = maxf(0.0, speed_build - delta * 1.4)
+			speed_build = maxf(0.0, speed_build - delta * 2.4)
 	else:
 		speed_build = maxf(speed_build, 0.55)
 
@@ -230,22 +250,22 @@ func _physics_process(delta: float) -> void:
 	_update_capsule(crouching or sliding)
 
 	if grounded and wallrun == 0:
-		var target_speed := lerpf(4.1, MAX_RUN, speed_build) * input_vec.length()
+		var target_speed := lerpf(3.0, MAX_RUN, speed_build) * input_vec.length()
 		if crouching:
 			target_speed *= 0.45
 		if sliding:
 			target_speed = maxf(speed - delta * 2.0, 0.0)
-		var accel := 13.0 if speed <= target_speed + 0.2 else 9.0
+		var accel := 25.0 if speed <= target_speed + 0.2 else 18.0
 		if sliding:
 			accel = 1.2
 		var desired := wish * target_speed
 		hvel = hvel.move_toward(desired, accel * delta)
 		if wish.length_squared() < 0.01 and not sliding:
-			hvel = hvel.move_toward(Vector3.ZERO, 11.0 * delta)
+			hvel = hvel.move_toward(Vector3.ZERO, 17.0 * delta)
 		velocity.y = minf(velocity.y, 0.0)
 	else:
 		# Air control is intentionally weak but not absent.
-		var air_accel := 2.2 if wallrun == 0 else 0.7
+		var air_accel := 3.0 if wallrun == 0 else 0.9
 		hvel += wish * air_accel * delta * maxf(speed, 4.0) * 0.22
 		if hvel.length() > MAX_RUN + 2.0:
 			hvel = hvel.normalized() * (MAX_RUN + 2.0)
@@ -301,6 +321,8 @@ func _physics_process(delta: float) -> void:
 			Sfx.play_3d("jump_cloth", global_position, -9.0, randf_range(0.96, 1.04))
 			_spawn_dust(0.35)
 
+	_check_held_jump_surface(hvel)
+
 	var impact := velocity.y
 	move_and_slide()
 	hvel = Vector3(velocity.x, 0, velocity.z)
@@ -318,6 +340,7 @@ func _tick_timers(delta: float) -> void:
 	vault_cooldown = maxf(0.0, vault_cooldown - delta)
 	push_cooldown = maxf(0.0, push_cooldown - delta)
 	wall_cooldown = maxf(0.0, wall_cooldown - delta)
+	wall_bounce_cooldown = maxf(0.0, wall_bounce_cooldown - delta)
 	shake = maxf(0.0, shake - delta * 1.8)
 	land_dip = lerpf(land_dip, 0.0, 1.0 - exp(-delta * 9.0))
 	fov_kick = lerpf(fov_kick, 0.0, 1.0 - exp(-delta * 5.0))
@@ -361,28 +384,89 @@ func _handle_turn(hvel: Vector3) -> Vector3:
 	return hvel
 
 
+func _wall_ahead() -> Dictionary:
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		return {}
+	fwd = fwd.normalized()
+	var best: Dictionary = {}
+	var best_dist := INF
+	for height in [0.45, 1.0, 1.5]:
+		var from := global_position + Vector3.UP * float(height)
+		var hit := _ray(from, from + fwd * 1.15)
+		if hit.is_empty():
+			continue
+		var n: Vector3 = hit["normal"]
+		if absf(n.y) > 0.35:
+			continue
+		var d := from.distance_to(hit["position"])
+		if d < best_dist:
+			best_dist = d
+			best = hit
+	return best
+
+
+func _check_held_jump_surface(hvel: Vector3) -> void:
+	if not Input.is_action_pressed("jump") or _dead:
+		return
+	if vault_pending > 0.0 or push_pending > 0.0 or mantle_time > 0.0:
+		return
+	if wallrun == 1:
+		# Holding Space on a horizontal wall-run kicks upward/away from it.
+		if wall_time > 0.24 and wall_bounce_cooldown <= 0.0:
+			wall_bounce_cooldown = 0.45
+			_wall_jump(hvel)
+		return
+	if wallrun != 0 or wall_bounce_cooldown > 0.0 or wall_cooldown > 0.0 or grounded or air_time < 0.04:
+		return
+	var hit := _wall_ahead()
+	if hit.is_empty():
+		return
+	var n: Vector3 = hit["normal"]
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	if fwd.dot(-n) < 0.1:
+		return
+	_apply_wall_bounce(n)
+
+
+func _apply_wall_bounce(normal: Vector3) -> void:
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	var along := horizontal - normal * horizontal.dot(normal)
+	velocity = along * 0.55 + normal * 2.1 + Vector3.UP * 7.5
+	wall_normal = normal
+	wall_bounce_cooldown = 0.45
+	wall_cooldown = maxf(wall_cooldown, 0.16)
+	neck_pitch = -0.12
+	land_dip = -0.06
+	fov_kick = 3.5
+	Sfx.play_3d("wall_kick", global_position, -7.0)
+	_spawn_dust(0.45)
+
+
 func _try_start_wallrun(hvel: Vector3, speed: float) -> void:
-	if speed < 4.5 or velocity.y < -9.0:
+	if speed < 3.0 or velocity.y < -9.0:
 		return
 	var origin := global_position + Vector3.UP * 1.05
 	var right := global_transform.basis.x
-	var fwd := -global_transform.basis.z
 	var left_hit := _ray(origin, origin - right * 1.15)
 	var right_hit := _ray(origin, origin + right * 1.15)
-	var front_hit := _ray(origin, origin + fwd * 1.2)
-	# Vertical run takes priority when the player deliberately looks up and holds jump.
-	if not front_hit.is_empty() and pitch > 0.06 and Input.is_action_pressed("jump") and speed > 4.8:
+	# Holding Space checks the wall ahead every physics tick. Looking up is no
+	# longer required; only the surface, some forward speed and not looking down.
+	var front_hit := _wall_ahead()
+	if not front_hit.is_empty() and Input.is_action_pressed("jump") and speed > 3.2 and pitch > -0.35:
 		var n: Vector3 = front_hit["normal"]
-		if absf(n.y) < 0.25:
-			wallrun = 2
-			wall_normal = n
-			wall_time = 0.0
-			wall_cooldown = 0.4
-			neck_pitch = -0.16
-			fov_kick = 5.0
-			Sfx.play_3d("wallrun_start", global_position, -8.0)
-			wallrun_started.emit(true)
-			return
+		wallrun = 2
+		wall_normal = n
+		wall_time = 0.0
+		wall_cooldown = 0.4
+		neck_pitch = -0.16
+		fov_kick = 5.0
+		Sfx.play_3d("wallrun_start", global_position, -8.0)
+		wallrun_started.emit(true)
+		return
 	var hit: Dictionary = {}
 	var side := 0
 	if not left_hit.is_empty():
@@ -624,7 +708,7 @@ func _post_move(delta: float) -> void:
 	var bob_x := cos(bob_phase) * 0.035 * bob_amount
 	var target_roll := 0.0
 	if wallrun == 1:
-		target_roll = -wall_side * deg_to_rad(13.0)
+		target_roll = wall_side * deg_to_rad(13.0) + sin(wall_time * 2.4) * 0.022
 	elif wallrun == 2:
 		target_roll = sin(wall_time * 3.0) * 0.035
 	var input_x := Input.get_axis("move_left", "move_right") if is_local else 0.0
@@ -670,6 +754,18 @@ func _post_move(delta: float) -> void:
 		_die("void")
 
 
+func _set_flashlight(on: bool) -> void:
+	flashlight_on = on
+	if flashlight:
+		flashlight.visible = on
+		flashlight.shadow_enabled = Game.quality >= Game.Quality.MEDIUM
+
+
+func _on_quality_changed(_level: int) -> void:
+	if flashlight:
+		flashlight.shadow_enabled = Game.quality >= Game.Quality.MEDIUM
+
+
 func _pack_flags() -> int:
 	var f := 0
 	if grounded: f |= 1
@@ -677,6 +773,7 @@ func _pack_flags() -> int:
 	if wallrun == 2: f |= 4
 	if sliding: f |= 8
 	if Input.is_action_pressed("crouch"): f |= 16
+	if flashlight_on: f |= 32
 	return f
 
 

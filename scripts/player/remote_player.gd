@@ -12,6 +12,8 @@ var render_pitch := 0.0
 var flags := 0
 var body: Node3D
 var head: Node3D
+var flashlight_rig: Node3D
+var flashlight: SpotLight3D
 var leg_l: Node3D
 var leg_r: Node3D
 var name_label: Label3D
@@ -46,6 +48,22 @@ func _build() -> void:
 	head = Node3D.new()
 	head.position = Vector3(0, 1.56, 0)
 	body.add_child(head)
+	flashlight_rig = Node3D.new()
+	flashlight_rig.name = "FlashlightRig"
+	flashlight_rig.position = Vector3(0, 1.56, 0)
+	add_child(flashlight_rig)
+	flashlight = SpotLight3D.new()
+	flashlight.name = "Flashlight"
+	flashlight.light_color = Color(1.0, 0.94, 0.84)
+	flashlight.light_energy = 2.4
+	flashlight.spot_range = 32.0
+	flashlight.spot_angle = 42.0
+	flashlight.spot_attenuation = 1.1
+	flashlight.light_volumetric_fog_energy = 0.35
+	flashlight.shadow_enabled = false
+	flashlight.position = Vector3(0.08, -0.08, -0.03)
+	flashlight.visible = false
+	flashlight_rig.add_child(flashlight)
 	var head_mesh := _part(head, Vector3.ZERO, 0.14, 0.22, skin)
 	head_mesh.rotation_degrees.x = 90.0
 	leg_l = _part(body, Vector3(-0.13, 0.62, 0), 0.085, 0.62, cloth)
@@ -138,6 +156,10 @@ func _process(delta: float) -> void:
 	else:
 		body.rotation.z = lerp_angle(body.rotation.z, 0.0, delta * 5.0)
 	_speaking = maxf(0.0, _speaking - delta * 1.8)
+	if flashlight_rig:
+		flashlight_rig.rotation.x = render_pitch
+	if flashlight:
+		flashlight.visible = (flags & 32) != 0
 	name_label.modulate = Color(0.78, 0.82, 0.78, 0.85).lerp(Color(0.46, 0.9, 0.62, 1.0), clampf(_speaking * 3.0, 0.0, 1.0))
 	_last_pos = render_position
 

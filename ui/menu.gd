@@ -135,7 +135,7 @@ func _ready() -> void:
 	right.add_child(_captions)
 	right.add_child(_section("УПРАВЛЕНИЕ"))
 	var controls := Label.new()
-	controls.text = "WASD — движение, мышь — обзор\nSpace — прыжок / удержание: vault / вертикальный бег\nQ — разворот на стене / на 180°\nE — толчок от препятствия\nC / Ctrl — подкат\nV — говорить, F3 — отладка, Esc — пауза"
+	controls.text = "WASD — движение, мышь — обзор\nSpace — прыжок / удержание: vault / вертикальный бег\nQ — разворот на стене / на 180°\nE — толчок от препятствия\nC / Ctrl — подкат\nF — фонарик\nV — говорить, F3 — отладка, Esc — пауза"
 	controls.add_theme_font_size_override("font_size", 14)
 	controls.add_theme_color_override("font_color", Color(0.55, 0.6, 0.57))
 	right.add_child(controls)
