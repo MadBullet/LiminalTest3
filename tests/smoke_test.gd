@@ -65,7 +65,7 @@ func _run() -> void:
 	ZoneLibrary.configure(24680)
 	var zone_b := ZoneLibrary.zone_at(80.0, -40.0)
 	check(zone_a == zone_b, "zone sampling is deterministic")
-	check(world.floor_material_at(Vector3.ZERO) == "carpet", "surface lookup")
+	check(world.floor_material_at(Vector3.ZERO) == "concrete", "surface lookup")
 
 	# Shift must not change the seed's fundamental layout identity.
 	var old_zone := origin.zone if origin else -1
@@ -91,11 +91,11 @@ func _run() -> void:
 	check(player.flashlight.visible, "flashlight toggles on")
 	check(player.MAX_RUN <= 8.0, "run speed is tuned for cautious exploration")
 
-	# Held-Space wall bounce: a surface directly ahead must be detected and
-	# produce an upward impulse.
+	# Holding jump must not bounce from a tall wall, but can vault a low flat top.
+	player.set_physics_process(false)
+	check(not player.body_visual.visible, "first-person body hidden")
 	var wall := StaticBody3D.new()
 	wall.collision_layer = 1
-	wall.collision_mask = 0
 	var wall_shape := CollisionShape3D.new()
 	var wall_box := BoxShape3D.new()
 	wall_box.size = Vector3(4.0, 3.0, 0.3)
@@ -103,31 +103,24 @@ func _run() -> void:
 	wall.add_child(wall_shape)
 	players.add_child(wall)
 	wall.global_position = Vector3(0, 1.5, 5.9)
-	await get_tree().physics_frame
 	player.global_position = Vector3(0, 0.05, 7.0)
-	player.view_yaw = 0.0
 	player.rotation.y = 0.0
-	player.velocity = Vector3.ZERO
 	await get_tree().physics_frame
-	var wall_hit := player._wall_ahead()
-	check(not wall_hit.is_empty(), "held-space surface check finds wall")
-	player.set_physics_process(false)
-	player.grounded = false
-	player.air_time = 0.2
+	player.vault_pending = 0.0
 	player.wallrun = 0
-	player.wall_cooldown = 0.0
-	player.wall_bounce_cooldown = 0.0
-	player.velocity = Vector3.ZERO
-	Input.action_press("jump")
-	player._check_held_jump_surface(Vector3.ZERO)
-	check(player.velocity.y >= 7.0, "held jump detects wall and launches upward")
-	check(player.wall_bounce_cooldown > 0.0, "wall bounce has a repeat cooldown")
-	Input.action_release("jump")
-	player.velocity = Vector3.ZERO
-	player.wall_bounce_cooldown = 0.0
-	player.wall_cooldown = 0.0
-	player._check_held_jump_surface(Vector3.ZERO)
-	check(player.velocity.y == 0.0, "wall bounce requires held jump")
+	player._try_vault(Vector3.FORWARD)
+	check(player.vault_pending == 0.0, "tall wall cannot trigger held jump vault")
+	wall_box.size.y = 0.7
+	wall.global_position.y = 0.35
+	await get_tree().physics_frame
+	player._try_vault(Vector3.FORWARD)
+	check(player.vault_pending > 0.0, "low flat surface triggers vault")
+	player.vault_pending = 0.0
+	wall_box.size.y = 1.2
+	wall.global_position.y = 0.6
+	await get_tree().physics_frame
+	player._try_vault(Vector3.FORWARD)
+	check(player.vault_pending == 0.0, "surface above half height is rejected")
 	wall.queue_free()
 
 	# Voice codec round-trip.

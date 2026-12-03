@@ -325,9 +325,9 @@ func floor_material_at(p: Vector3) -> String:
 	match zone:
 		ZoneLibrary.Zone.CISTERN:
 			return "water"
-		ZoneLibrary.Zone.MAINTENANCE, ZoneLibrary.Zone.VOID:
+		ZoneLibrary.Zone.MAINTENANCE, ZoneLibrary.Zone.VOID, ZoneLibrary.Zone.GRAND_HALL:
 			return "concrete"
-		ZoneLibrary.Zone.STACKS, ZoneLibrary.Zone.READING_ROOM, ZoneLibrary.Zone.GRAND_HALL:
+		ZoneLibrary.Zone.STACKS, ZoneLibrary.Zone.READING_ROOM:
 			return "carpet"
 	return "concrete"
 

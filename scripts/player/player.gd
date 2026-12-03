@@ -32,7 +32,7 @@ var coyote := 0.0
 var vault_cooldown := 0.0
 var push_cooldown := 0.0
 var wall_cooldown := 0.0
-var wall_bounce_cooldown := 0.0
+var wall_run_speed := 0.0
 var vault_pending := 0.0
 var push_pending := 0.0
 var pending_normal := Vector3.ZERO
@@ -114,6 +114,7 @@ func _build_body() -> void:
 
 	body_visual = Node3D.new()
 	body_visual.name = "Body"
+	body_visual.visible = false
 	add_child(body_visual)
 	_body_mat = StandardMaterial3D.new()
 	_body_mat.albedo_color = Color(0.11, 0.125, 0.13)
@@ -235,7 +236,7 @@ func _physics_process(delta: float) -> void:
 	# Smooth, automatic acceleration. Letting go of input is the only brake.
 	if grounded and wallrun == 0:
 		if wish.length_squared() > 0.01:
-			speed_build = minf(1.0, speed_build + delta * 0.85)
+			speed_build = minf(1.0, speed_build + delta * 1.35)
 		else:
 			speed_build = maxf(0.0, speed_build - delta * 2.4)
 	else:
@@ -255,7 +256,7 @@ func _physics_process(delta: float) -> void:
 			target_speed *= 0.45
 		if sliding:
 			target_speed = maxf(speed - delta * 2.0, 0.0)
-		var accel := 25.0 if speed <= target_speed + 0.2 else 18.0
+		var accel := 36.0 if speed <= target_speed + 0.2 else 32.0
 		if sliding:
 			accel = 1.2
 		var desired := wish * target_speed
@@ -265,7 +266,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = minf(velocity.y, 0.0)
 	else:
 		# Air control is intentionally weak but not absent.
-		var air_accel := 3.0 if wallrun == 0 else 0.9
+		var air_accel := 5.0 if wallrun == 0 else 0.9
 		hvel += wish * air_accel * delta * maxf(speed, 4.0) * 0.22
 		if hvel.length() > MAX_RUN + 2.0:
 			hvel = hvel.normalized() * (MAX_RUN + 2.0)
@@ -321,7 +322,6 @@ func _physics_process(delta: float) -> void:
 			Sfx.play_3d("jump_cloth", global_position, -9.0, randf_range(0.96, 1.04))
 			_spawn_dust(0.35)
 
-	_check_held_jump_surface(hvel)
 
 	var impact := velocity.y
 	move_and_slide()
@@ -340,7 +340,6 @@ func _tick_timers(delta: float) -> void:
 	vault_cooldown = maxf(0.0, vault_cooldown - delta)
 	push_cooldown = maxf(0.0, push_cooldown - delta)
 	wall_cooldown = maxf(0.0, wall_cooldown - delta)
-	wall_bounce_cooldown = maxf(0.0, wall_bounce_cooldown - delta)
 	shake = maxf(0.0, shake - delta * 1.8)
 	land_dip = lerpf(land_dip, 0.0, 1.0 - exp(-delta * 9.0))
 	fov_kick = lerpf(fov_kick, 0.0, 1.0 - exp(-delta * 5.0))
@@ -407,45 +406,6 @@ func _wall_ahead() -> Dictionary:
 	return best
 
 
-func _check_held_jump_surface(hvel: Vector3) -> void:
-	if not Input.is_action_pressed("jump") or _dead:
-		return
-	if vault_pending > 0.0 or push_pending > 0.0 or mantle_time > 0.0:
-		return
-	if wallrun == 1:
-		# Holding Space on a horizontal wall-run kicks upward/away from it.
-		if wall_time > 0.24 and wall_bounce_cooldown <= 0.0:
-			wall_bounce_cooldown = 0.45
-			_wall_jump(hvel)
-		return
-	if wallrun != 0 or wall_bounce_cooldown > 0.0 or wall_cooldown > 0.0 or grounded or air_time < 0.04:
-		return
-	var hit := _wall_ahead()
-	if hit.is_empty():
-		return
-	var n: Vector3 = hit["normal"]
-	var fwd := -global_transform.basis.z
-	fwd.y = 0.0
-	fwd = fwd.normalized()
-	if fwd.dot(-n) < 0.1:
-		return
-	_apply_wall_bounce(n)
-
-
-func _apply_wall_bounce(normal: Vector3) -> void:
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	var along := horizontal - normal * horizontal.dot(normal)
-	velocity = along * 0.55 + normal * 2.1 + Vector3.UP * 7.5
-	wall_normal = normal
-	wall_bounce_cooldown = 0.45
-	wall_cooldown = maxf(wall_cooldown, 0.16)
-	neck_pitch = -0.12
-	land_dip = -0.06
-	fov_kick = 3.5
-	Sfx.play_3d("wall_kick", global_position, -7.0)
-	_spawn_dust(0.45)
-
-
 func _try_start_wallrun(hvel: Vector3, speed: float) -> void:
 	if speed < 3.0 or velocity.y < -9.0:
 		return
@@ -456,11 +416,13 @@ func _try_start_wallrun(hvel: Vector3, speed: float) -> void:
 	# Holding Space checks the wall ahead every physics tick. Looking up is no
 	# longer required; only the surface, some forward speed and not looking down.
 	var front_hit := _wall_ahead()
-	if not front_hit.is_empty() and Input.is_action_pressed("jump") and speed > 3.2 and pitch > -0.35:
+	if not front_hit.is_empty() and Input.is_action_pressed("jump") and speed > 3.2 and hvel.dot(-Vector3(front_hit["normal"])) > 2.5:
 		var n: Vector3 = front_hit["normal"]
 		wallrun = 2
 		wall_normal = n
 		wall_time = 0.0
+		velocity.y = maxf(velocity.y, 5.8 + minf(speed, MAX_RUN) * 0.25)
+		jump_buffer = 0.0
 		wall_cooldown = 0.4
 		neck_pitch = -0.16
 		fov_kick = 5.0
@@ -482,7 +444,14 @@ func _try_start_wallrun(hvel: Vector3, speed: float) -> void:
 		return
 	if hvel.dot(n2) > 1.0:
 		return
+	var entry_tangent := n2.cross(Vector3.UP).normalized()
+	var entry_speed := absf(hvel.dot(entry_tangent))
+	if entry_speed < 2.8:
+		return
 	wallrun = 1
+	wall_run_speed = entry_speed
+	velocity.y = clampf(velocity.y, 1.2, 2.2)
+	jump_buffer = 0.0
 	wall_side = side
 	wall_normal = n2
 	wall_tangent = n2.cross(Vector3.UP).normalized()
@@ -503,19 +472,24 @@ func _update_wallrun(delta: float, wish: Vector3) -> void:
 			return
 		if not check.is_empty():
 			wall_normal = check["normal"]
-		var speed2 := maxf(Vector2(velocity.x, velocity.z).length(), 6.4)
-		speed2 = minf(speed2 + delta * 0.8, MAX_RUN + 1.2)
-		var along := wall_tangent * speed2
+		wall_run_speed = maxf(0.0, wall_run_speed - delta * 0.9)
+		var new_tangent := wall_normal.cross(Vector3.UP).normalized()
+		if new_tangent.dot(wall_tangent) < 0.0:
+			new_tangent = -new_tangent
+		wall_tangent = new_tangent
+		var along := wall_tangent * wall_run_speed
 		velocity.x = along.x - wall_normal.x * 0.7
 		velocity.z = along.z - wall_normal.z * 0.7
-		velocity.y = move_toward(velocity.y, -0.35, delta * 9.0)
+		velocity.y -= delta * 4.2
 		if wall_time > 1.65:
 			_end_wallrun()
 	else:
 		var check2 := _ray(global_position + Vector3.UP * 1.1, global_position + Vector3.UP * 1.1 - wall_normal * 1.1)
-		if not check2.is_empty():
-			wall_normal = check2["normal"]
-		velocity.y = 6.2 - wall_time * 1.4
+		if check2.is_empty():
+			_end_wallrun()
+			return
+		wall_normal = check2["normal"]
+		velocity.y -= Game.GRAVITY * 0.65 * delta
 		var into := -wall_normal * 1.2
 		velocity.x = into.x + wish.x * 0.4
 		velocity.z = into.z + wish.z * 0.4
@@ -523,8 +497,7 @@ func _update_wallrun(delta: float, wish: Vector3) -> void:
 		if wall_time > 0.32 and Input.is_action_pressed("jump"):
 			if _try_ledge_mantle():
 				return
-		if wall_time > 1.2:
-			velocity.y = 1.0
+		if wall_time > 1.2 or velocity.y <= 0.0:
 			_end_wallrun()
 
 
@@ -565,8 +538,14 @@ func _try_vault(_wish: Vector3) -> void:
 	var low := _ray(global_position + Vector3.UP * 0.48, global_position + Vector3.UP * 0.48 + fwd * 1.0)
 	if low.is_empty():
 		return
-	var high := _ray(global_position + Vector3.UP * 1.34, global_position + Vector3.UP * 1.34 + fwd * 1.2)
-	if not high.is_empty():
+	# Require a horizontal top below half the standing height, not a wall.
+	var probe: Vector3 = low["position"] + fwd * 0.10
+	probe.y = global_position.y
+	var top := _ray(probe + Vector3.UP * 0.89, probe + Vector3.UP * 0.12)
+	if top.is_empty() or Vector3(top["normal"]).y < 0.9:
+		return
+	var top_height: float = top["position"].y - global_position.y
+	if top_height < 0.15 or top_height > 0.89:
 		return
 	pending_normal = low["normal"]
 	vault_pending = 0.12
@@ -585,7 +564,7 @@ func _apply_vault() -> void:
 		h = h.normalized() * (MAX_RUN + 1.4)
 	velocity.x = h.x
 	velocity.z = h.z
-	velocity.y = maxf(velocity.y, 4.4)
+	velocity.y = maxf(velocity.y, 6.0)
 	vault_cooldown = 0.42
 	land_dip = -0.08
 	fov_kick = 3.5
@@ -743,7 +722,7 @@ func _post_move(delta: float) -> void:
 		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, -0.35, delta * 5.0)
 		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.45, delta * 5.0)
 	body_visual.position.y = absf(cos(bob_phase)) * 0.025 * bob_amount
-	body_visual.visible = not _dead
+	body_visual.visible = false
 
 	_net_timer -= delta
 	if _net_timer <= 0.0 and Net.is_online():

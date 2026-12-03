@@ -59,8 +59,18 @@ func _build_architecture() -> void:
 	if zone == ZoneLibrary.Zone.VOID:
 		_build_void_floor(b, floor_mat)
 	else:
-		b.add_box(Vector3(0, -0.18, 0), Vector3(SIZE, 0.36, SIZE), floor_mat)
-		if _has_ceiling_hole():
+		if zone == ZoneLibrary.Zone.GRAND_HALL and coord != Vector2i.ZERO:
+			# Open shaft with continuous perimeter paths between neighbouring chunks.
+			for side in [-1.0, 1.0]:
+				b.add_box(Vector3(side * 9.0, -0.18, 0), Vector3(6, 0.36, SIZE), floor_mat)
+				b.add_box(Vector3(0, -0.18, side * 9.0), Vector3(12, 0.36, 6), floor_mat)
+		else:
+			b.add_box(Vector3(0, -0.18, 0), Vector3(SIZE, 0.36, SIZE), floor_mat)
+		if zone == ZoneLibrary.Zone.GRAND_HALL:
+			# A high broken ceiling exposes the depth of the structure.
+			for side in [-1.0, 1.0]:
+				b.add_box(Vector3(side * 9.0, height, 0), Vector3(6, 0.4, SIZE), "concrete")
+		elif _has_ceiling_hole():
 			var h := height
 			b.add_box(Vector3(-6, h + 0.15, -6), Vector3(12, 0.3, 12), ceil_mat)
 			b.add_box(Vector3(6, h + 0.15, -6), Vector3(12, 0.3, 12), ceil_mat)
@@ -71,6 +81,10 @@ func _build_architecture() -> void:
 
 	# Perimeter with shared, deterministic doorways.
 	for dir in range(4):
+		var neighbour: Vector2i = coord + DIRS[dir]
+		var adjacent_zone := ZoneLibrary.zone_at(neighbour.x * SIZE, neighbour.y * SIZE)
+		if zone == ZoneLibrary.Zone.GRAND_HALL and adjacent_zone == ZoneLibrary.Zone.GRAND_HALL:
+			continue
 		for seg in range(3):
 			var open: bool = openings[dir][seg]
 			_build_edge_piece(b, dir, seg, open, wall_mat, ceil_mat)
@@ -78,13 +92,14 @@ func _build_architecture() -> void:
 	# Structural rhythm: beams, columns and frames.
 	match zone:
 		ZoneLibrary.Zone.GRAND_HALL:
-			for x in [-6.0, 6.0]:
-				for z in [-6.0, 6.0]:
-					b.add_box(Vector3(x, height * 0.5, z), Vector3(0.85, height, 0.85), "plaster_old")
-					b.add_box(Vector3(x, 0.25, z), Vector3(1.15, 0.5, 1.15), "concrete")
-					b.add_box(Vector3(x, height - 0.5, z), Vector3(1.2, 0.5, 1.2), "dark_wood")
-			b.add_box(Vector3(0, height - 0.35, 0), Vector3(SIZE, 0.45, 0.5), "dark_wood")
-			b.add_box(Vector3(0, height - 0.35, 0), Vector3(0.5, 0.45, SIZE), "dark_wood")
+			# Concrete piers, suspended landings and glimpses of lower storeys.
+			for x in [-9.5, 9.5]:
+				for z in [-9.5, 9.5]:
+					b.add_box(Vector3(x, height * 0.5 - 8.0, z), Vector3(1.0, height + 16.0, 1.0), "concrete")
+			for side in [-1.0, 1.0]:
+				b.add_box(Vector3(side * 8.0, 7.0, 0), Vector3(4, 0.45, SIZE), "concrete")
+				b.add_box(Vector3(side * 8.0, -7.0, 0), Vector3(4, 0.45, SIZE), "concrete")
+				b.add_box(Vector3(side * 8.0, 7.6, -8), Vector3(3.5, 1.2, 0.35), "concrete")
 		ZoneLibrary.Zone.MAINTENANCE, ZoneLibrary.Zone.CISTERN:
 			for x in [-9.0, 9.0]:
 				for z in [-9.0, 9.0]:
@@ -480,6 +495,11 @@ func _add_fixtures(zdata: Dictionary) -> void:
 			var side := -1.0 if i == 0 else 1.0
 			var p := Vector3(side * 11.3, 4.5 + float(i) * 2.0, 0)
 			_add_wall_fixture(p, color, energy * 0.75, side)
+		return
+	if zone == ZoneLibrary.Zone.GRAND_HALL:
+		for x in [-8.0, 8.0]:
+			for z in [-7.0, 7.0]:
+				_add_ceiling_panel(Vector3(x, 6.78, z), color, energy)
 		return
 	# Two to four fixtures per chunk, alternating panels and bare hanging lamps.
 	for x in [-6.0, 6.0]:
