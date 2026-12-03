@@ -1,0 +1,87 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main, "arena/**"]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.3-stable
+  GODOT_TEMPLATE_DIR: 4.3.stable
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: C:\godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-windows
+
+      - name: Download Godot and export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\godot-cache | Out-Null
+          $base = "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION"
+          Invoke-WebRequest "$base/Godot_v$($env:GODOT_VERSION)_win64.exe.zip" -OutFile C:\godot-cache\godot.zip
+          Invoke-WebRequest "$base/Godot_v$($env:GODOT_VERSION)_export_templates.tpz" -OutFile C:\godot-cache\templates.tpz
+
+      - name: Install Godot
+        shell: pwsh
+        run: |
+          Expand-Archive C:\godot-cache\godot.zip -DestinationPath C:\godot -Force
+          Copy-Item C:\godot-cache\templates.tpz C:\godot-cache\templates.zip -Force
+          Expand-Archive C:\godot-cache\templates.zip -DestinationPath C:\godot-templates -Force
+          $target = "$env:APPDATA\Godot\export_templates\$env:GODOT_TEMPLATE_DIR"
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item C:\godot-templates\templates\* $target -Recurse -Force
+          Get-ChildItem C:\godot
+          Get-ChildItem $target | Select-Object -First 5
+
+      - name: Import assets
+        shell: pwsh
+        run: |
+          $godot = "C:\godot\Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          & $godot --headless --path . --import
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure normal-map imports
+        shell: pwsh
+        run: |
+          python tools/configure_imports.py
+          $godot = "C:\godot\Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          & $godot --headless --path . --import
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $godot = "C:\godot\Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          & $godot --headless --path . res://tests/smoke_test.tscn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Export Windows release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          $godot = "C:\godot\Godot_v$($env:GODOT_VERSION)_win64_console.exe"
+          & $godot --headless --path . --export-release "Windows Desktop" build/LiminalStacks.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem build
+
+      - name: Upload playable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiminalStacks-Windows-x86_64
+          path: build/
+          retention-days: 21
+          if-no-files-found: error
