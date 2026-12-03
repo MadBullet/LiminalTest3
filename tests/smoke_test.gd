@@ -114,14 +114,35 @@ func _run() -> void:
 	wall.global_position.y = 0.35
 	await get_tree().physics_frame
 	player._try_vault(Vector3.FORWARD)
-	check(player.vault_pending > 0.0, "low flat surface triggers vault")
+	check(player.vault_pending >= 0.30, "low surface starts delayed upward push")
+	player.velocity = Vector3(4.0, 0.0, 0.0)
+	player._apply_vault()
+	check(player.velocity.y >= 6.0 and absf(player.velocity.x) < 1.0 and absf(player.velocity.z) < 0.01, "Space push is upward without forward boost")
 	player.vault_pending = 0.0
+	player._try_push()
+	check(player.push_pending >= 0.29, "E push requires longer anticipation")
+	player._apply_push()
+	check(player.velocity.z < -10.0 and player.velocity.y > 0.0, "E push carries player forward")
+	player.push_pending = 0.0
 	wall_box.size.y = 1.2
 	wall.global_position.y = 0.6
 	await get_tree().physics_frame
 	player._try_vault(Vector3.FORWARD)
 	check(player.vault_pending == 0.0, "surface above half height is rejected")
 	wall.queue_free()
+	player.wallrun = 2
+	player.wall_normal = Vector3.BACK
+	player.velocity = Vector3(0, 5, -3)
+	var initial_yaw := player.view_yaw
+	var kick := player._handle_turn(Vector3.FORWARD * 3.0)
+	check(player.view_yaw == initial_yaw and player.turn_remaining > 3.0, "vertical wall turn is gradual")
+	check(player.velocity.y < 1.21 and kick.z > 0.0, "vertical wall turn kicks away without excessive lift")
+	player._on_land(-8.0)
+	check(player.land_dip < 0.0 and player.land_dip >= -0.45, "landing dip points down and is bounded")
+	Input.action_press("crouch")
+	player._on_land(-8.0)
+	check(player.landing_roll_time > 0.0, "held crouch triggers landing roll")
+	Input.action_release("crouch")
 
 	# Voice codec round-trip.
 	var vc := VoiceChat.new()

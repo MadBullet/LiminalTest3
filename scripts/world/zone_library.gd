@@ -7,7 +7,7 @@ enum Zone { GRAND_HALL, STACKS, READING_ROOM, MAINTENANCE, CISTERN, VOID }
 const DATA := {
 	Zone.GRAND_HALL: {
 		"name": "Большой зал", "subtitle": "Каталог не заканчивается",
-		"height": 22.0, "floor": "concrete_floor", "wall": "concrete", "ceiling": "concrete",
+		"height": 32.0, "floor": "concrete_floor", "wall": "concrete", "ceiling": "concrete",
 		"fog": Color(0.32, 0.37, 0.36), "fog_density": 0.009,
 		"ambient": Color(0.44, 0.47, 0.43), "ambient_energy": 0.55,
 		"light": Color(0.88, 0.91, 0.82), "light_energy": 1.3,

@@ -95,11 +95,12 @@ func _build_architecture() -> void:
 			# Concrete piers, suspended landings and glimpses of lower storeys.
 			for x in [-9.5, 9.5]:
 				for z in [-9.5, 9.5]:
-					b.add_box(Vector3(x, height * 0.5 - 8.0, z), Vector3(1.0, height + 16.0, 1.0), "concrete")
+					b.add_box(Vector3(x, height * 0.5 - 14.0, z), Vector3(1.0, height + 28.0, 1.0), "concrete")
 			for side in [-1.0, 1.0]:
 				b.add_box(Vector3(side * 8.0, 7.0, 0), Vector3(4, 0.45, SIZE), "concrete")
 				b.add_box(Vector3(side * 8.0, -7.0, 0), Vector3(4, 0.45, SIZE), "concrete")
 				b.add_box(Vector3(side * 8.0, 7.6, -8), Vector3(3.5, 1.2, 0.35), "concrete")
+			_add_grand_parkour_route(b)
 		ZoneLibrary.Zone.MAINTENANCE, ZoneLibrary.Zone.CISTERN:
 			for x in [-9.0, 9.0]:
 				for z in [-9.0, 9.0]:
@@ -139,6 +140,32 @@ func _build_architecture() -> void:
 	# Base grime cards soften the procedural join between wall and floor.
 	if zone != ZoneLibrary.Zone.VOID:
 		_add_grime(zdata)
+
+
+func _add_grand_parkour_route(b: MeshBuilder) -> void:
+	# Repeatable variants of an ascending route over the shaft. Each step rises
+	# less than a normal jump and connects the lower perimeter to the upper deck.
+	var orientation := float(posmod(coord.x + coord.y, 2)) * PI * 0.5
+	var basis := Basis(Vector3.UP, orientation)
+	var variation := posmod(coord.x * 17 + coord.y * 31 + world_seed, 3)
+	for i in range(6):
+		var lateral := 0.0
+		if variation == 1:
+			lateral = 1.0 if i % 2 == 0 else -1.0
+		elif variation == 2:
+			lateral = -1.4 if i < 3 else 1.4
+		var p := basis * Vector3(-5.6 + i * 2.2, 0.9 + i * 1.0, lateral)
+		b.add_box(p, Vector3(1.7, 0.35, 2.4), "concrete", orientation)
+	# A second climbing line continues from the +X upper deck to the 12 m landing.
+	for i in range(5):
+		var upper_step := basis * Vector3(8.0, 8.2 + i * 0.95, -7.0 + i * 2.0)
+		b.add_box(upper_step, Vector3(1.8, 0.35, 1.7), "concrete", orientation)
+	# A pair of wall-run panels and upper suspended bridges frame the void.
+	for side in [-1.0, 1.0]:
+		var panel := basis * Vector3(0.0, 3.4, side * 5.0)
+		b.add_box(panel, Vector3(10.0, 4.0, 0.35), "concrete", orientation)
+		var landing := basis * Vector3(side * 7.0, 12.0, side * 5.0)
+		b.add_box(landing, Vector3(5.0, 0.45, 3.0), "concrete", orientation)
 
 
 func _build_props() -> void:
